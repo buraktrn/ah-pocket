@@ -85,13 +85,18 @@ await writeFile(CACHE, JSON.stringify(cache));
 const TIME = ['SHORT', 'MEDIUM', 'LONG', 'VERY_LONG'];
 const index = new Map(ids.map((id, k) => [id, k]));
 const items = ids.map(id => { const c = cache[id]; return c && !c.miss ? [id, c.n, c.c, c.q, c.l, c.i] : [id, `Item #${id}`, 'Unidentified', 1, null, '']; });
-// [item index, unit price or 0 when bid only, quantity, bid, time left]
-const rows = raw.map(a => {
-  const qty = a.quantity || 1;
-  return [index.get(a.item.id), a.unit_price ?? Math.floor((a.buyout || 0) / qty), qty, a.bid || 0, Math.max(0, TIME.indexOf(a.time_left))];
-});
+// [item index, unit price or 0 when bid only, total quantity, bid, time left, number of listings]
+// Listings with the same item, price, bid and time left are merged to keep the file small.
+const merged = new Map();
+for (const a of raw) {
+  const qty = a.quantity || 1, row = [index.get(a.item.id), a.unit_price ?? Math.floor((a.buyout || 0) / qty), qty, a.bid || 0, Math.max(0, TIME.indexOf(a.time_left)), 1];
+  const key = [row[0], row[1], row[3], row[4]].join(), same = merged.get(key);
+  if (same) { same[2] += qty; same[5]++; } else merged.set(key, row);
+}
+const rows = [...merged.values()];
 const updated = new Date(house.modified || Date.now()).toISOString();
 await mkdir(OUT, { recursive: true });
 await writeFile(`${OUT}/${REGION}-${HOUSE}.json`, JSON.stringify({ updated, items, rows }));
 const unknown = items.filter(i => i[2] === 'Unidentified').length;
+console.log(`Merged ${raw.length} listings into ${rows.length} rows.`);
 console.log(`Done. Blizzard snapshot: ${updated}. Unidentified items: ${unknown}/${items.length}. Failed lookups: ${failed}. Left for next run: ${queue.length}.`);

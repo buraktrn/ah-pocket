@@ -4,9 +4,10 @@ export default {
   stale: 'Prices have not been refreshed for a few hours.', categories: 'Categories', closeCategories: 'Close categories', allItems: 'All items',
   search: 'Search items', minLvl: 'Min lvl', maxLvl: 'Max lvl', rarity: 'Rarity', reset: 'Reset', close: 'Close', more: 'Show more',
   rarities: ['Poor', 'Common', 'Uncommon', 'Rare', 'Epic', 'Legendary'], anyRarity: 'All rarities', andAbove: n => `${n} and above`,
-  time: ['Under 30m', '30m – 2h', '2 – 12h', '12 – 48h'], sort: { name: 'Name', lv: 'Level', t: 'Time', price: 'Price' },
+  time: ['Under 30m', '30m – 2h', '2 – 12h', '12 – 48h'], sort: { name: 'Name', lv: 'Level', qty: 'Quantity', price: 'Price' },
+  items: n => `${n.toLocaleString('en')} ${n === 1 ? 'item' : 'items'}`, available: n => `${n.toLocaleString('en')} available`,
   listings: n => `${n.toLocaleString('en')} ${n === 1 ? 'listing' : 'listings'}`, show: s => `Show ${s}`,
-  lvl: n => `Lvl ${n}`, noLvl: 'No level req.', lvlUnknown: 'Level unknown', each: 'each', bid: 'Bid', bidOnly: 'Bid only', none: 'No listings match these filters. Widen the level range or tap Reset.',
-  qty: 'Qty', timeLeft: 'Time left', buyout: 'Buyout', cheapest: n => `Showing the ${n} cheapest`,
+  lvl: n => `Lvl ${n}`, noLvl: 'No level req.', lvlUnknown: 'Level unknown', each: 'each', bid: 'Bid', bidOnly: 'Bid only', none: 'No items match these filters. Widen the level range or tap Reset.',
+  qty: 'Qty', timeLeft: 'Time left', buyout: 'Buyout', cheapest: n => `Showing the ${n} lowest prices`,
   legal: 'Auction data from Blizzard Entertainment. Unofficial fan project, not affiliated with or endorsed by Blizzard Entertainment.',
 };

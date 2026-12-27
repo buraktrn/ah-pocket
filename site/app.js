@@ -16,25 +16,28 @@ function coin(c) {
   return '<span class="coin">' + p.map(x => `<i class="${x[1]}">${x[0]}${x[1]}</i>`).join('') + '</span>';
 }
 const lvl = d => d.lv === null ? T.lvlUnknown : d.lv ? T.lvl(d.lv) : T.noLvl;
-const icon = d => `<span class="ic q${d.q}">${/^https:/.test(d.icon) ? `<img src="${esc(d.icon)}" alt="" loading="lazy" width="42" height="42">` : '?'}${d.qty > 1 ? `<b>${d.qty}</b>` : ''}</span>`;
+const icon = d => `<span class="ic q${d.q}">${/^https:/.test(d.icon) ? `<img src="${esc(d.icon)}" alt="" loading="lazy" width="42" height="42">` : '?'}</span>`;
 
 const ORDER = ['Weapon', 'Armor', 'Container', 'Consumable', 'Trade Goods', 'Tradeskill', 'Projectile', 'Quiver', 'Recipe', 'One-Handed', 'Two-Handed', 'Ranged', 'Cloth', 'Leather', 'Mail', 'Plate', 'Unidentified'];
 const rank = c => { const k = ORDER.indexOf(c.split('/').pop()); return k < 0 ? 12.5 : k; };
 function load(json) {
   const items = json.items.map(([id, name, cat, q, lv, icon]) => ({ id, name, key: norm(name), cat, q, lv, icon }));
-  DATA = json.rows.map(([i, price, qty, bid, t]) => ({ ...items[i], price, qty, bid, t }));
+  for (const it of items) Object.assign(it, { rows: [], qty: 0, count: 0, price: 0 });
+  for (const [i, price, qty, bid, t, n] of json.rows) { const it = items[i]; it.rows.push({ price, qty, bid, t }); it.qty += qty; it.count += n; if (price && (!it.price || price < it.price)) it.price = price; }
+  DATA = items; // one entry per item; its price is the cheapest buyout
   updated = new Date(json.updated); KIDS = {};
   const seen = new Set();
   for (const { cat } of items) { let p = ''; for (const part of cat.split('/')) { const c = p ? p + '/' + part : part; if (!seen.has(c)) { seen.add(c); (KIDS[p] ||= []).push(c); } p = c; } }
   for (const p in KIDS) KIDS[p].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
   if (st.cat && !seen.has(st.cat)) st.cat = '';
+  if (!T.sort[st.sort]) st.sort = 'price';
 }
 
 function draw() {
   const q = norm(st.q), lo = parseInt(st.lo) || 0, hi = parseInt(st.hi) || 0, counts = {};
   const hits = DATA.filter(d => (!q || d.key.includes(q)) && d.q >= +st.rar && (!lo || (d.lv !== null && d.lv >= lo)) && (!hi || (d.lv !== null && d.lv <= hi)));
   for (const d of hits) { let p = ''; for (const part of d.cat.split('/')) { p = p ? p + '/' + part : part; counts[p] = (counts[p] || 0) + 1; } }
-  // Bid-only listings and unknown levels always go last.
+  // Bid-only items and unknown levels always go last.
   const missing = d => st.sort === 'price' ? !d.price : st.sort === 'lv' && d.lv === null;
   rows = hits.filter(d => under(d.cat, st.cat)).sort((a, b) => missing(a) - missing(b)
     || st.dir * (st.sort === 'name' ? (a.key < b.key ? -1 : a.key > b.key ? 1 : 0) : a[st.sort] - b[st.sort]) || a.price - b.price);
@@ -42,15 +45,15 @@ function draw() {
   const walk = p => kids(p).flatMap(c => [c, ...(under(st.cat, c) ? walk(c) : [])]);
   $('tree').innerHTML = ['', ...walk('')].map(c => { const on = c === st.cat, d = c ? c.split('/').length - 1 : 0;
     return `<button class="d${d}${on ? ' on' : ''}" data-c="${esc(c)}"${on ? ' aria-current="true"' : ''}>${esc(c.split('/').pop() || T.allItems)}<small>${(c ? counts[c] || 0 : hits.length).toLocaleString('en')}</small></button>`; }).join('')
-    + `<button id="done">${T.show(T.listings(rows.length))}</button>`;
+    + `<button id="done">${T.show(T.items(rows.length))}</button>`;
   $('crumb').textContent = st.cat ? st.cat.split('/').join(' › ') : T.allItems;
   $('sort').innerHTML = Object.entries(T.sort).map(([k, n]) => { const on = st.sort === k; return `<button data-s="${k}" class="${on ? 'on' : ''}" aria-pressed="${on}">${n}${on ? (st.dir > 0 ? ' ↑' : ' ↓') : ''}</button>`; }).join('');
-  $('count').textContent = T.listings(rows.length);
+  $('count').textContent = T.items(rows.length);
   list();
   try { localStorage.setItem('ah', JSON.stringify(st)); } catch {}
 }
 function list() {
-  $('list').innerHTML = rows.slice(0, shown).map(d => `<li><button data-i="${d.id}">${icon(d)}<span><span class="nm q${d.q}">${esc(d.name)}</span><small>${lvl(d)} · ${T.time[d.t]}</small></span><span class="pr">${d.price ? coin(d.price) : T.bidOnly}<small>${d.bid ? T.bid + ' ' + coin(d.bid) : d.qty > 1 ? T.each : ''}</small></span></button></li>`).join('') || `<li class="none">${T.none}</li>`;
+  $('list').innerHTML = rows.slice(0, shown).map(d => `<li><button data-i="${d.id}">${icon(d)}<span><span class="nm q${d.q}">${esc(d.name)}</span><small>${lvl(d)} · ${T.available(d.qty)}</small></span><span class="pr">${d.price ? coin(d.price) : T.bidOnly}<small>${d.qty > d.count ? T.each : ''}</small></span></button></li>`).join('') || `<li class="none">${T.none}</li>`;
   $('more').hidden = rows.length <= shown;
 }
 function head() {
@@ -70,9 +73,9 @@ for (const k of ['q', 'lo', 'hi', 'rar']) $(k).addEventListener('input', e => { 
 $('clear').onclick = () => { Object.assign(st, { q: '', lo: '', hi: '', rar: '0' }); fields(); draw(); };
 $('more').onclick = () => { shown += PAGE; list(); };
 $('list').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'retry') return refresh();
-  const L = DATA.filter(d => d.id === +b.dataset.i).sort((a, z) => !a.price - !z.price || a.price - z.price), d = L[0], bids = L.some(l => l.bid);
-  $('det').innerHTML = `<h2 class="q${d.q}">${esc(d.name)}</h2><p>${T.rarities[d.q]} · ${esc(d.cat.split('/').join(' › '))} · ${lvl(d)}</p><p>${T.listings(L.length)}${L.length > 50 ? '. ' + T.cheapest(50) : ''}</p><table><tr><th>${T.qty}</th><th>${T.timeLeft}</th>${bids ? `<th>${T.bid}</th>` : ''}<th>${T.buyout}</th></tr>${L.slice(0, 50).map(l => `<tr><td>${l.qty}</td><td>${T.time[l.t]}</td>${bids ? `<td>${l.bid ? coin(l.bid) : '–'}</td>` : ''}<td>${l.price ? coin(l.price) : '–'}</td></tr>`).join('')}</table>`;
-  $('dlg').showModal(); };
+  const d = DATA.find(x => x.id === +b.dataset.i), L = [...d.rows].sort((a, z) => !a.price - !z.price || a.price - z.price || a.t - z.t), bids = L.some(l => l.bid);
+  $('det').innerHTML = `<h2 class="q${d.q}">${esc(d.name)}</h2><p>${T.rarities[d.q]} · ${esc(d.cat.split('/').join(' › '))} · ${lvl(d)}</p><p>${T.listings(d.count)} · ${T.available(d.qty)}${L.length > 50 ? '. ' + T.cheapest(50) : ''}</p><table><tr><th>${T.qty}</th><th>${T.timeLeft}</th>${bids ? `<th>${T.bid}</th>` : ''}<th>${T.buyout}</th></tr>${L.slice(0, 50).map(l => `<tr><td>${l.qty.toLocaleString('en')}</td><td>${T.time[l.t]}</td>${bids ? `<td>${l.bid ? coin(l.bid) : '–'}</td>` : ''}<td>${l.price ? coin(l.price) : '–'}</td></tr>`).join('')}</table>`;
+  $('dlg').showModal(); $('dlg').scrollTop = 0; };
 $('x').onclick = () => $('dlg').close(); $('dlg').onclick = e => e.target === $('dlg') && $('dlg').close();
 
 for (const e of document.querySelectorAll('[data-t]')) e.textContent = T[e.dataset.t];
