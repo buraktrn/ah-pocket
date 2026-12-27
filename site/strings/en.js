@@ -1,5 +1,7 @@
 // All interface text. To add a language, copy this file and translate the values.
 export default {
+  pickTitle: 'Choose your auction house', region: 'Region', faction: 'Faction', ruleset: 'Ruleset', showListings: 'Show listings', change: 'Change auction house',
+  regions: { eu: 'Europe', us: 'Americas' }, neutral: 'Neutral', count: n => `${n < 1000 ? n : Math.round(n / 1000) + 'k'} listings`,
   updated: 'Last update', loading: 'Loading listings…', failed: 'Could not load the listings. Check your connection and try again.', retry: 'Try again',
   stale: 'Prices have not been refreshed for a few hours.', categories: 'Categories', closeCategories: 'Close categories', allItems: 'All items',
   search: 'Search items', minLvl: 'Min lvl', maxLvl: 'Max lvl', rarity: 'Rarity', reset: 'Reset', close: 'Close', more: 'Show more',

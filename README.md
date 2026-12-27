@@ -1,8 +1,8 @@
 # AH Pocket
 
-A phone-friendly viewer for World of Warcraft: Forever auction house listings. Version 1 covers EU, Horde, Normal.
+A phone-friendly viewer for World of Warcraft: Forever auction house listings. It covers the EU and US regions, every ruleset, and the Horde, Alliance and Blackwater auction houses.
 
-Every hour a GitHub Action reads the auction house from Blizzard's API, adds item names, categories and icons, and publishes the site to GitHub Pages. There is no server to run.
+Every hour a GitHub Action reads the auction houses from Blizzard's API, adds item names, categories and icons, and publishes the site to GitHub Pages. There is no server to run.
 
 ## Setup
 
@@ -12,7 +12,7 @@ Every hour a GitHub Action reads the auction house from Blizzard's API, adds ite
 
 ## Files
 
-- `collector/` fetches and prepares the data
+- `collector/` fetches and prepares the data; regions and houses are listed in `collector/markets.mjs`
 - `site/` is the web app; its text is in `site/strings/en.js`
 - `.github/workflows/update.yml` is the hourly job
 

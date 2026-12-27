@@ -1,13 +1,12 @@
 import T from './strings/en.js';
-// v1: fixed market. v2: filled from the region, faction and ruleset picker.
-const MARKET = { region: 'eu', faction: 'Horde', ruleset: 'Normal', house: 114 };
 const PAGE = 100, G = 10000;
 const $ = i => document.getElementById(i);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const norm = s => s.replace(/[İIı]/g, 'i').toLowerCase().trim();
 const DEF = { cat: '', q: '', lo: '', hi: '', rar: '0', sort: 'price', dir: 1 };
 let st = { ...DEF }, DATA = [], KIDS = {}, shown = PAGE, rows = [], updated = null;
-try { st = { ...DEF, ...JSON.parse(localStorage.getItem('ah')) }; } catch {}
+let market = null; // { id, region, faction, ruleset }
+try { st = { ...DEF, ...JSON.parse(localStorage.getItem('ah')) }; market = JSON.parse(localStorage.getItem('market')); } catch {}
 const under = (c, p) => !p || c === p || c.startsWith(p + '/');
 const kids = p => KIDS[p] || [];
 
@@ -81,20 +80,56 @@ $('x').onclick = () => $('dlg').close(); $('dlg').onclick = e => e.target === $(
 for (const e of document.querySelectorAll('[data-t]')) e.textContent = T[e.dataset.t];
 for (const e of document.querySelectorAll('[data-l]')) { e.ariaLabel = T[e.dataset.l]; if ('placeholder' in e) e.placeholder = T[e.dataset.l]; }
 $('rar').innerHTML = `<option value="0">${T.anyRarity}</option>` + T.rarities.map((n, i) => i ? `<option value="${i}">${i < 5 ? T.andAbove(n) : n}</option>` : '').join('');
-$('market').textContent = [MARKET.region.toUpperCase(), MARKET.faction, MARKET.ruleset].join(' · ');
 fields();
+
+// ---- Region, faction and ruleset picker ----
+const STEPS = ['region', 'faction', 'ruleset'];
+let markets = [], sel = {};
+const fits = n => markets.filter(m => STEPS.slice(0, n).every(s => m[s] === sel[s]));
+function steps() {
+  // A choice that does not exist under the ones above it is cleared.
+  STEPS.forEach((s, n) => { if (!fits(n).some(m => m[s] === sel[s])) sel[s] = undefined; });
+  $('steps').innerHTML = STEPS.map((s, n) => {
+    if (STEPS.slice(0, n).some(x => !sel[x])) return '';
+    const opts = [...new Set(fits(n).map(m => m[s]))];
+    return `<h3>${T[s]}</h3><div class="opts">${opts.map(o => { const m = s === 'ruleset' && fits(n).find(x => x[s] === o);
+      return `<button type="button" data-k="${s}" data-v="${esc(o)}" aria-pressed="${sel[s] === o}">${esc(s === 'region' ? T.regions[o] || o.toUpperCase() : o)}${m ? `<small>${T.count(m.listings)}</small>` : o === 'Blackwater' ? `<small>${T.neutral}</small>` : ''}</button>`; }).join('')}</div>`;
+  }).join('');
+  $('go').disabled = !STEPS.every(s => sel[s]);
+}
+function picking(on) { $('pick').hidden = !on; document.body.classList.toggle('picking', on); document.querySelector('main').inert = on; document.querySelector('header').inert = on; }
+async function openPicker() {
+  sel = { ...market }; $('back').hidden = !market; $('go').disabled = true; picking(true);
+  $('steps').innerHTML = `<p>${T.loading}</p>`;
+  try {
+    const r = await fetch('data/markets.json', { cache: 'no-cache' });
+    if (!r.ok) throw new Error(r.status);
+    markets = await r.json(); steps();
+  } catch { $('steps').innerHTML = `<p>${T.failed}</p><button type="button" id="again">${T.retry}</button>`; }
+}
+$('steps').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'again') return openPicker();
+  sel[b.dataset.k] = b.dataset.v; steps(); $('steps').querySelector(`[data-k="${b.dataset.k}"][aria-pressed=true]`)?.focus({ preventScroll: true }); $('go').scrollIntoView({ block: 'nearest' }); };
+$('pick').firstElementChild.onsubmit = e => { e.preventDefault(); const m = fits(3)[0]; if (!m) return;
+  const changed = m.id !== market?.id; market = { id: m.id, region: m.region, faction: m.faction, ruleset: m.ruleset };
+  try { localStorage.setItem('market', JSON.stringify(market)); } catch {}
+  picking(false); if (changed) { DATA = []; rows = []; updated = null; $('count').textContent = ''; $('more').hidden = true; } title(); refresh(); };
+$('back').onclick = () => picking(false);
+$('market').onclick = openPicker;
+function title() { const b = $('market'); b.textContent = [market.region.toUpperCase(), market.faction, market.ruleset].join(' · '); b.ariaLabel = `${b.textContent}. ${T.change}`; }
 
 let last = 0;
 async function refresh() {
-  if (!DATA.length) $('list').innerHTML = `<li class="none">${T.loading}</li>`;
+  const id = market.id; // ignore the answer if the market changed meanwhile
+  if (!DATA.length) { $('list').innerHTML = `<li class="none">${T.loading}</li>`; head(); }
   try {
-    const r = await fetch(`data/${MARKET.region}-${MARKET.house}.json`, { cache: 'no-cache' });
+    const r = await fetch(`data/${id}.json`, { cache: 'no-cache' });
     if (!r.ok) throw new Error(r.status);
-    const json = await r.json(); last = Date.now();
+    const json = await r.json(); if (id !== market.id) return;
+    last = Date.now();
     if (+new Date(json.updated) !== +updated) { load(json); draw(); }
-  } catch { if (!DATA.length) $('list').innerHTML = `<li class="none">${T.failed}<br><button id="retry">${T.retry}</button></li>`; }
+  } catch { if (id === market.id && !DATA.length) $('list').innerHTML = `<li class="none">${T.failed}<br><button id="retry">${T.retry}</button></li>`; }
   head();
 }
 // Reopening the app from the Home Screen checks for a newer snapshot.
-document.addEventListener('visibilitychange', () => !document.hidden && Date.now() - last > 5 * 6e4 && refresh());
-refresh();
+document.addEventListener('visibilitychange', () => !document.hidden && market && $('pick').hidden && Date.now() - last > 5 * 6e4 && refresh());
+if (market?.id) { title(); refresh(); } else { market = null; openPicker(); }
