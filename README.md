@@ -21,6 +21,7 @@ Every hour a GitHub Action reads the auction house from Blizzard's API, adds ite
 - The first run takes longer because it looks up every item once.
 - Some items are missing from Blizzard's item data and appear as `Item #12345` under Unidentified.
 - GitHub pauses scheduled jobs after 60 days without repository activity. Turn the job back on in the Actions tab.
+- Item suffixes ("of the Monkey") come from the bonus ID table of [wowsims/forever](https://github.com/wowsims/forever), MIT License. New suffixes must be added to `collector/suffixes.mjs`.
 - Never put the client secret in a file in this repository.
 
 Unofficial fan project, not affiliated with or endorsed by Blizzard Entertainment.

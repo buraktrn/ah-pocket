@@ -47,7 +47,7 @@ main{display:block}
 .nav #tree{transform:none;visibility:visible}
 .nav #shade{display:block;position:fixed;z-index:8;inset:0;background:#000a;border:0;border-radius:0;width:100%}
 #open{display:block}
-#tree #done{display:block;position:sticky;bottom:0;text-align:center;background:var(--red);font-weight:700;margin-top:10px}
+#tree #done{display:block;margin-bottom:16px;position:sticky;bottom:16px;box-shadow:0 0 0 16px var(--panel);text-align:center;background:var(--red);font-weight:700;margin-top:10px}
 }
 </style>
 <main>
@@ -99,7 +99,7 @@ footer{padding:16px 16px 32px;color:var(--dim);font-size:14px;text-align:center}
 <footer data-t="legal"></footer>
 
 <style>
-dialog{width:min(100%,520px);max-width:none;margin:auto auto 0;border:1px solid var(--brass);border-bottom:0;border-radius:14px 14px 0 0;background:var(--panel);color:var(--ink);padding:18px 16px 28px;max-height:80vh;overflow-y:auto}
+dialog{width:min(100%,520px);max-width:none;margin:auto auto 0;border:1px solid var(--brass);border-bottom:0;border-radius:14px 14px 0 0;background:var(--panel);color:var(--ink);padding:18px 16px 0;max-height:80vh;overflow-y:auto}
 dialog::backdrop{background:#000a}
 dialog h2{font:700 24px/1.1 Alegreya,serif;margin:0 0 4px}
 dialog p{margin:0 0 12px;color:var(--dim)}
@@ -108,7 +108,7 @@ dialog th{text-align:left;color:var(--dim);font-weight:500;font-size:14px}
 dialog td,dialog th{padding:8px 4px;border-bottom:1px solid var(--line)}
 dialog td:nth-child(n+3),dialog th:nth-child(n+3){text-align:right}
 #det{outline:0}
-#x{width:100%;margin-top:16px;position:sticky;bottom:0;background:var(--red);font-weight:700}
+#x{width:100%;margin-top:16px;margin-bottom:16px;position:sticky;bottom:16px;box-shadow:0 0 0 16px var(--panel);background:var(--red);font-weight:700}
 @media(min-width:761px){dialog{margin:auto;border-bottom:1px solid var(--brass);border-radius:14px}}
 </style>
 <dialog id="dlg"><div id="det" tabindex="-1" autofocus></div><button id="x" data-t="close">Close</button></dialog>

@@ -21,10 +21,10 @@ const icon = d => `<span class="ic q${d.q}">${/^https:/.test(d.icon) ? `<img src
 const ORDER = ['Weapon', 'Armor', 'Container', 'Consumable', 'Trade Goods', 'Tradeskill', 'Projectile', 'Quiver', 'Recipe', 'One-Handed', 'Two-Handed', 'Ranged', 'Cloth', 'Leather', 'Mail', 'Plate', 'Unidentified'];
 const rank = c => { const k = ORDER.indexOf(c.split('/').pop()); return k < 0 ? 12.5 : k; };
 function load(json) {
-  const items = json.items.map(([id, name, cat, q, lv, icon]) => ({ id, name, key: norm(name), cat, q, lv, icon }));
+  const items = json.items.map(([, name, cat, q, lv, icon], id) => ({ id, name, key: norm(name), cat, q, lv, icon }));
   for (const it of items) Object.assign(it, { rows: [], qty: 0, count: 0, price: 0 });
   for (const [i, price, qty, bid, t, n] of json.rows) { const it = items[i]; it.rows.push({ price, qty, bid, t }); it.qty += qty; it.count += n; if (price && (!it.price || price < it.price)) it.price = price; }
-  DATA = items; // one entry per item; its price is the cheapest buyout
+  DATA = items; // one entry per item and suffix; its price is the cheapest buyout
   updated = new Date(json.updated); KIDS = {};
   const seen = new Set();
   for (const { cat } of items) { let p = ''; for (const part of cat.split('/')) { const c = p ? p + '/' + part : part; if (!seen.has(c)) { seen.add(c); (KIDS[p] ||= []).push(c); } p = c; } }
@@ -34,8 +34,8 @@ function load(json) {
 }
 
 function draw() {
-  const q = norm(st.q), lo = parseInt(st.lo) || 0, hi = parseInt(st.hi) || 0, counts = {};
-  const hits = DATA.filter(d => (!q || d.key.includes(q)) && d.q >= +st.rar && (!lo || (d.lv !== null && d.lv >= lo)) && (!hi || (d.lv !== null && d.lv <= hi)));
+  const words = norm(st.q).split(/\s+/), lo = parseInt(st.lo) || 0, hi = parseInt(st.hi) || 0, counts = {};
+  const hits = DATA.filter(d => words.every(w => d.key.includes(w)) && d.q >= +st.rar && (!lo || (d.lv !== null && d.lv >= lo)) && (!hi || (d.lv !== null && d.lv <= hi)));
   for (const d of hits) { let p = ''; for (const part of d.cat.split('/')) { p = p ? p + '/' + part : part; counts[p] = (counts[p] || 0) + 1; } }
   // Bid-only items and unknown levels always go last.
   const missing = d => st.sort === 'price' ? !d.price : st.sort === 'lv' && d.lv === null;

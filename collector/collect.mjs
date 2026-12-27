@@ -1,6 +1,7 @@
 // Fetches one auction house from Blizzard's API and writes a compact JSON file for the site.
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { category } from './categories.mjs';
+import { suffix } from './suffixes.mjs';
 
 const env = process.env;
 const REGION = env.REGION || 'eu';
@@ -83,13 +84,23 @@ await mkdir(CACHE.replace(/[^/]*$/, '') || '.', { recursive: true });
 await writeFile(CACHE, JSON.stringify(cache));
 
 const TIME = ['SHORT', 'MEDIUM', 'LONG', 'VERY_LONG'];
-const index = new Map(ids.map((id, k) => [id, k]));
-const items = ids.map(id => { const c = cache[id]; return c && !c.miss ? [id, c.n, c.c, c.q, c.l, c.i] : [id, `Item #${id}`, 'Unidentified', 1, null, '']; });
+// One entry per item and suffix, so "of the Monkey" and "of the Bear" are priced separately.
+const index = new Map(), items = [], other = new Map();
+function entry({ id, bonus_lists }) {
+  const end = suffix({ bonus_lists }), key = `${id}|${end}`;
+  if (!end) for (const b of bonus_lists || []) other.set(b, (other.get(b) || 0) + 1);
+  if (!index.has(key)) {
+    const c = cache[id], tail = end && ' ' + end;
+    index.set(key, items.length);
+    items.push(c && !c.miss ? [id, c.n + tail, c.c, c.q, c.l, c.i] : [id, `Item #${id}${tail}`, 'Unidentified', 1, null, '']);
+  }
+  return index.get(key);
+}
 // [item index, unit price or 0 when bid only, total quantity, bid, time left, number of listings]
 // Listings with the same item, price, bid and time left are merged to keep the file small.
 const merged = new Map();
 for (const a of raw) {
-  const qty = a.quantity || 1, row = [index.get(a.item.id), a.unit_price ?? Math.floor((a.buyout || 0) / qty), qty, a.bid || 0, Math.max(0, TIME.indexOf(a.time_left)), 1];
+  const qty = a.quantity || 1, row = [entry(a.item), a.unit_price ?? Math.floor((a.buyout || 0) / qty), qty, a.bid || 0, Math.max(0, TIME.indexOf(a.time_left)), 1];
   const key = [row[0], row[1], row[3], row[4]].join(), same = merged.get(key);
   if (same) { same[2] += qty; same[5]++; } else merged.set(key, row);
 }
@@ -97,6 +108,14 @@ const rows = [...merged.values()];
 const updated = new Date(house.modified || Date.now()).toISOString();
 await mkdir(OUT, { recursive: true });
 await writeFile(`${OUT}/${REGION}-${HOUSE}.json`, JSON.stringify({ updated, items, rows }));
-const unknown = items.filter(i => i[2] === 'Unidentified').length;
+
+// Give the scripts a new address after each code change, so browsers do not keep an old copy.
+if (env.GITHUB_SHA) {
+  const v = `?v=${env.GITHUB_SHA.slice(0, 8)}`, site = `${OUT}/..`;
+  for (const [file, name] of [['index.html', 'app.js'], ['app.js', './strings/en.js']])
+    await writeFile(`${site}/${file}`, (await readFile(`${site}/${file}`, 'utf8')).replace(name, name + v));
+}
+const unknown = ids.filter(id => cache[id]?.miss || !cache[id]).length;
+console.log(`Items by suffix: ${items.length}. Bonus IDs that are not a known suffix: ${[...other].sort((a, b) => b[1] - a[1]).slice(0, 15).map(x => x.join(' x')).join(', ') || 'none'}.`);
 console.log(`Merged ${raw.length} listings into ${rows.length} rows.`);
-console.log(`Done. Blizzard snapshot: ${updated}. Unidentified items: ${unknown}/${items.length}. Failed lookups: ${failed}. Left for next run: ${queue.length}.`);
+console.log(`Done. Blizzard snapshot: ${updated}. Unidentified items: ${unknown}/${ids.length}. Failed lookups: ${failed}. Left for next run: ${queue.length}.`);
