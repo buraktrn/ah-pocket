@@ -1,7 +1,7 @@
 name: Update listings
 on:
   schedule:
-    - cron: '23 * * * *'
+    - cron: '19,49 * * * *'
   workflow_dispatch:
 permissions:
   contents: read
