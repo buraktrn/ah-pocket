@@ -1,0 +1,97 @@
+// Fetches one auction house from Blizzard's API and writes a compact JSON file for the site.
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { category } from './categories.mjs';
+
+const env = process.env;
+const REGION = env.REGION || 'eu';
+const HOUSE = Number(env.HOUSE_ID || 114); // 114 = Horde, Normal
+const RULESET = Number(env.RULESET_ID || 2); // 2 = Normal
+const OUT = env.OUT_DIR || '_site/data';
+const CACHE = env.CACHE_FILE || '.cache/items.json';
+const API = env.API_BASE || `https://${REGION}.api.blizzard.com`;
+const OAUTH = env.OAUTH_URL || 'https://oauth.battle.net/token';
+const DAY = 864e5, WORKERS = 12, LOOKUP_BUDGET = 15 * 60e3;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+if (!env.BLIZZARD_CLIENT_ID || !env.BLIZZARD_CLIENT_SECRET)
+  throw new Error('BLIZZARD_CLIENT_ID and BLIZZARD_CLIENT_SECRET are missing. Add them as repository secrets.');
+
+async function login() {
+  const r = await fetch(OAUTH, {
+    method: 'POST', body: new URLSearchParams({ grant_type: 'client_credentials' }),
+    headers: { Authorization: 'Basic ' + Buffer.from(`${env.BLIZZARD_CLIENT_ID.trim()}:${env.BLIZZARD_CLIENT_SECRET.trim()}`).toString('base64') },
+  });
+  if (!r.ok) throw new Error(`Login failed (${r.status}). Check the client ID and secret.`);
+  return (await r.json()).access_token;
+}
+const token = await login();
+
+// Returns { data, modified }, or null on 404.
+async function get(path, ns) {
+  for (let i = 0; ; i++) {
+    let r;
+    try {
+      r = await fetch(`${API}${path}?namespace=${ns}-${REGION}&locale=en_US`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(120e3) });
+      if (r.ok) return { data: await r.json(), modified: r.headers.get('last-modified') };
+    } catch (e) { if (i >= 3) throw e; await sleep(1000 * 2 ** i); continue; }
+    if (r.status === 404) return null;
+    if (i >= 3 || (r.status !== 429 && r.status < 500)) throw new Error(`GET ${path} [${ns}] returned ${r.status}`);
+    await sleep((Number(r.headers.get('retry-after')) || 2 ** i) * 1000);
+  }
+}
+
+const base = `/data/wow/ruleset/${RULESET}/auctions/${HOUSE}`;
+const house = await get(base, 'dynamic-forever');
+if (!house) throw new Error(`Auction house ${HOUSE} was not found.`);
+const goods = await get(`${base}/commodities`, 'dynamic-forever');
+const raw = [...(house.data.auctions || []), ...(goods?.data.auctions || [])];
+if (!raw.length) throw new Error('Blizzard returned no listings. Keeping the previous version online.');
+
+// Many items are missing from the Forever item data, so fall back to Classic Era, then retail.
+const SOURCES = ['static-forever', 'static-classic1x', 'static'];
+const QUALITY = ['POOR', 'COMMON', 'UNCOMMON', 'RARE', 'EPIC', 'LEGENDARY'];
+let cache = {};
+try { cache = JSON.parse(await readFile(CACHE, 'utf8')); } catch {}
+
+async function lookup(id) {
+  for (const [s, ns] of SOURCES.entries()) {
+    const it = (await get(`/data/wow/item/${id}`, ns))?.data;
+    if (!it) continue;
+    const media = (await get(`/data/wow/media/item/${id}`, ns))?.data;
+    return {
+      n: it.name, c: category(it), q: Math.max(0, QUALITY.indexOf(it.quality?.type)),
+      l: s === 2 ? null : it.required_level || 0, // retail levels differ, so show them as unknown
+      i: media?.assets?.find(a => a.key === 'icon')?.value || '', f: Date.now(),
+    };
+  }
+  return { miss: 1, f: Date.now() };
+}
+
+const ids = [...new Set(raw.map(a => a.item.id))];
+// Refresh known items within 30 days (API terms) and retry missing ones every 3 days.
+const queue = ids.filter(id => { const c = cache[id]; return !c || Date.now() - c.f > (c.miss ? 3 : 20 + id % 7) * DAY; });
+const started = Date.now(); let failed = 0;
+console.log(`${raw.length} listings, ${ids.length} items, ${queue.length} to look up`);
+await Promise.all(Array.from({ length: WORKERS }, async () => {
+  while (queue.length && Date.now() - started < LOOKUP_BUDGET) {
+    const id = queue.pop();
+    try { cache[id] = await lookup(id); } catch (e) { if (!failed++) console.warn(e.message); }
+  }
+}));
+for (const id in cache) if (Date.now() - cache[id].f > 29 * DAY) delete cache[id];
+await mkdir(CACHE.replace(/[^/]*$/, '') || '.', { recursive: true });
+await writeFile(CACHE, JSON.stringify(cache));
+
+const TIME = ['SHORT', 'MEDIUM', 'LONG', 'VERY_LONG'];
+const index = new Map(ids.map((id, k) => [id, k]));
+const items = ids.map(id => { const c = cache[id]; return c && !c.miss ? [id, c.n, c.c, c.q, c.l, c.i] : [id, `Item #${id}`, 'Unidentified', 1, null, '']; });
+// [item index, unit price or 0 when bid only, quantity, bid, time left]
+const rows = raw.map(a => {
+  const qty = a.quantity || 1;
+  return [index.get(a.item.id), a.unit_price ?? Math.floor((a.buyout || 0) / qty), qty, a.bid || 0, Math.max(0, TIME.indexOf(a.time_left))];
+});
+const updated = new Date(house.modified || Date.now()).toISOString();
+await mkdir(OUT, { recursive: true });
+await writeFile(`${OUT}/${REGION}-${HOUSE}.json`, JSON.stringify({ updated, items, rows }));
+const unknown = items.filter(i => i[2] === 'Unidentified').length;
+console.log(`Done. Blizzard snapshot: ${updated}. Unidentified items: ${unknown}/${items.length}. Failed lookups: ${failed}. Left for next run: ${queue.length}.`);

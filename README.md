@@ -1,0 +1,26 @@
+# AH Pocket
+
+A phone-friendly viewer for World of Warcraft: Forever auction house listings. Version 1 covers EU, Horde, Normal.
+
+Every hour a GitHub Action reads the auction house from Blizzard's API, adds item names, categories and icons, and publishes the site to GitHub Pages. There is no server to run.
+
+## Setup
+
+1. Add two repository secrets under Settings > Secrets and variables > Actions: `BLIZZARD_CLIENT_ID` and `BLIZZARD_CLIENT_SECRET`.
+2. Under Settings > Pages, set Source to **GitHub Actions**.
+3. Under Actions > Update listings, click **Run workflow**.
+
+## Files
+
+- `collector/` fetches and prepares the data
+- `site/` is the web app; its text is in `site/strings/en.js`
+- `.github/workflows/update.yml` is the hourly job
+
+## Good to know
+
+- The first run takes longer because it looks up every item once.
+- Some items are missing from Blizzard's item data and appear as `Item #12345` under Unidentified.
+- GitHub pauses scheduled jobs after 60 days without repository activity. Turn the job back on in the Actions tab.
+- Never put the client secret in a file in this repository.
+
+Unofficial fan project, not affiliated with or endorsed by Blizzard Entertainment.

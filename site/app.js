@@ -1,0 +1,97 @@
+import T from './strings/en.js';
+// v1: fixed market. v2: filled from the region, faction and ruleset picker.
+const MARKET = { region: 'eu', faction: 'Horde', ruleset: 'Normal', house: 114 };
+const PAGE = 100, G = 10000;
+const $ = i => document.getElementById(i);
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const norm = s => s.replace(/[İIı]/g, 'i').toLowerCase().trim();
+const DEF = { cat: '', q: '', lo: '', hi: '', rar: '0', sort: 'price', dir: 1 };
+let st = { ...DEF }, DATA = [], KIDS = {}, shown = PAGE, rows = [], updated = null;
+try { st = { ...DEF, ...JSON.parse(localStorage.getItem('ah')) }; } catch {}
+const under = (c, p) => !p || c === p || c.startsWith(p + '/');
+const kids = p => KIDS[p] || [];
+
+function coin(c) {
+  const p = [[Math.floor(c / G).toLocaleString('en'), 'g'], [Math.floor(c % G / 100), 's'], [c % 100, 'c']].filter(x => x[0] && x[0] !== '0');
+  return '<span class="coin">' + p.map(x => `<i class="${x[1]}">${x[0]}${x[1]}</i>`).join('') + '</span>';
+}
+const lvl = d => d.lv === null ? T.lvlUnknown : d.lv ? T.lvl(d.lv) : T.noLvl;
+const icon = d => `<span class="ic q${d.q}">${/^https:/.test(d.icon) ? `<img src="${esc(d.icon)}" alt="" loading="lazy" width="42" height="42">` : '?'}${d.qty > 1 ? `<b>${d.qty}</b>` : ''}</span>`;
+
+const ORDER = ['Weapon', 'Armor', 'Container', 'Consumable', 'Trade Goods', 'Tradeskill', 'Projectile', 'Quiver', 'Recipe', 'One-Handed', 'Two-Handed', 'Ranged', 'Cloth', 'Leather', 'Mail', 'Plate', 'Unidentified'];
+const rank = c => { const k = ORDER.indexOf(c.split('/').pop()); return k < 0 ? 12.5 : k; };
+function load(json) {
+  const items = json.items.map(([id, name, cat, q, lv, icon]) => ({ id, name, key: norm(name), cat, q, lv, icon }));
+  DATA = json.rows.map(([i, price, qty, bid, t]) => ({ ...items[i], price, qty, bid, t }));
+  updated = new Date(json.updated); KIDS = {};
+  const seen = new Set();
+  for (const { cat } of items) { let p = ''; for (const part of cat.split('/')) { const c = p ? p + '/' + part : part; if (!seen.has(c)) { seen.add(c); (KIDS[p] ||= []).push(c); } p = c; } }
+  for (const p in KIDS) KIDS[p].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+  if (st.cat && !seen.has(st.cat)) st.cat = '';
+}
+
+function draw() {
+  const q = norm(st.q), lo = parseInt(st.lo) || 0, hi = parseInt(st.hi) || 0, counts = {};
+  const hits = DATA.filter(d => (!q || d.key.includes(q)) && d.q >= +st.rar && (!lo || (d.lv !== null && d.lv >= lo)) && (!hi || (d.lv !== null && d.lv <= hi)));
+  for (const d of hits) { let p = ''; for (const part of d.cat.split('/')) { p = p ? p + '/' + part : part; counts[p] = (counts[p] || 0) + 1; } }
+  // Bid-only listings and unknown levels always go last.
+  const missing = d => st.sort === 'price' ? !d.price : st.sort === 'lv' && d.lv === null;
+  rows = hits.filter(d => under(d.cat, st.cat)).sort((a, b) => missing(a) - missing(b)
+    || st.dir * (st.sort === 'name' ? (a.key < b.key ? -1 : a.key > b.key ? 1 : 0) : a[st.sort] - b[st.sort]) || a.price - b.price);
+  shown = PAGE;
+  const walk = p => kids(p).flatMap(c => [c, ...(under(st.cat, c) ? walk(c) : [])]);
+  $('tree').innerHTML = ['', ...walk('')].map(c => { const on = c === st.cat, d = c ? c.split('/').length - 1 : 0;
+    return `<button class="d${d}${on ? ' on' : ''}" data-c="${esc(c)}"${on ? ' aria-current="true"' : ''}>${esc(c.split('/').pop() || T.allItems)}<small>${(c ? counts[c] || 0 : hits.length).toLocaleString('en')}</small></button>`; }).join('')
+    + `<button id="done">${T.show(T.listings(rows.length))}</button>`;
+  $('crumb').textContent = st.cat ? st.cat.split('/').join(' › ') : T.allItems;
+  $('sort').innerHTML = Object.entries(T.sort).map(([k, n]) => { const on = st.sort === k; return `<button data-s="${k}" class="${on ? 'on' : ''}" aria-pressed="${on}">${n}${on ? (st.dir > 0 ? ' ↑' : ' ↓') : ''}</button>`; }).join('');
+  $('count').textContent = T.listings(rows.length);
+  list();
+  try { localStorage.setItem('ah', JSON.stringify(st)); } catch {}
+}
+function list() {
+  $('list').innerHTML = rows.slice(0, shown).map(d => `<li><button data-i="${d.id}">${icon(d)}<span><span class="nm q${d.q}">${esc(d.name)}</span><small>${lvl(d)} · ${T.time[d.t]}</small></span><span class="pr">${d.price ? coin(d.price) : T.bidOnly}<small>${d.bid ? T.bid + ' ' + coin(d.bid) : d.qty > 1 ? T.each : ''}</small></span></button></li>`).join('') || `<li class="none">${T.none}</li>`;
+  $('more').hidden = rows.length <= shown;
+}
+function head() {
+  $('upd').textContent = updated ? updated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '–';
+  $('note').textContent = T.stale; $('note').hidden = !updated || Date.now() - updated < 3 * 36e5;
+}
+function fields() { for (const k of ['q', 'lo', 'hi', 'rar']) $(k).value = st[k]; }
+
+const nav = v => document.body.classList.toggle('nav', v);
+$('open').onclick = () => nav(true); $('shade').onclick = () => nav(false);
+addEventListener('keydown', e => e.key === 'Escape' && nav(false));
+$('tree').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'done') return nav(false);
+  st.cat = b.dataset.c; const y = $('tree').scrollTop; draw(); $('tree').scrollTop = y; if (st.cat && !kids(st.cat).length) nav(false); };
+$('sort').onclick = e => { const s = e.target.closest('button')?.dataset.s; if (!s) return; st.dir = st.sort === s ? -st.dir : 1; st.sort = s; draw(); };
+let wait;
+for (const k of ['q', 'lo', 'hi', 'rar']) $(k).addEventListener('input', e => { if (k === 'lo' || k === 'hi') e.target.value = e.target.value.replace(/\D/g, ''); st[k] = e.target.value; clearTimeout(wait); wait = setTimeout(draw, 150); });
+$('clear').onclick = () => { Object.assign(st, { q: '', lo: '', hi: '', rar: '0' }); fields(); draw(); };
+$('more').onclick = () => { shown += PAGE; list(); };
+$('list').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'retry') return refresh();
+  const L = DATA.filter(d => d.id === +b.dataset.i).sort((a, z) => !a.price - !z.price || a.price - z.price), d = L[0], bids = L.some(l => l.bid);
+  $('det').innerHTML = `<h2 class="q${d.q}">${esc(d.name)}</h2><p>${T.rarities[d.q]} · ${esc(d.cat.split('/').join(' › '))} · ${lvl(d)}</p><p>${T.listings(L.length)}${L.length > 50 ? '. ' + T.cheapest(50) : ''}</p><table><tr><th>${T.qty}</th><th>${T.timeLeft}</th>${bids ? `<th>${T.bid}</th>` : ''}<th>${T.buyout}</th></tr>${L.slice(0, 50).map(l => `<tr><td>${l.qty}</td><td>${T.time[l.t]}</td>${bids ? `<td>${l.bid ? coin(l.bid) : '–'}</td>` : ''}<td>${l.price ? coin(l.price) : '–'}</td></tr>`).join('')}</table>`;
+  $('dlg').showModal(); };
+$('x').onclick = () => $('dlg').close(); $('dlg').onclick = e => e.target === $('dlg') && $('dlg').close();
+
+for (const e of document.querySelectorAll('[data-t]')) e.textContent = T[e.dataset.t];
+for (const e of document.querySelectorAll('[data-l]')) { e.ariaLabel = T[e.dataset.l]; if ('placeholder' in e) e.placeholder = T[e.dataset.l]; }
+$('rar').innerHTML = `<option value="0">${T.anyRarity}</option>` + T.rarities.map((n, i) => i ? `<option value="${i}">${i < 5 ? T.andAbove(n) : n}</option>` : '').join('');
+$('market').textContent = [MARKET.region.toUpperCase(), MARKET.faction, MARKET.ruleset].join(' · ');
+fields();
+
+let last = 0;
+async function refresh() {
+  if (!DATA.length) $('list').innerHTML = `<li class="none">${T.loading}</li>`;
+  try {
+    const r = await fetch(`data/${MARKET.region}-${MARKET.house}.json`, { cache: 'no-cache' });
+    if (!r.ok) throw new Error(r.status);
+    const json = await r.json(); last = Date.now();
+    if (+new Date(json.updated) !== +updated) { load(json); draw(); }
+  } catch { if (!DATA.length) $('list').innerHTML = `<li class="none">${T.failed}<br><button id="retry">${T.retry}</button></li>`; }
+  head();
+}
+// Reopening the app from the Home Screen checks for a newer snapshot.
+document.addEventListener('visibilitychange', () => !document.hidden && Date.now() - last > 5 * 6e4 && refresh());
+refresh();
