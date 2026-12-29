@@ -52,7 +52,7 @@ function draw() {
   try { localStorage.setItem('ah', JSON.stringify(st)); } catch {}
 }
 function list() {
-  $('list').innerHTML = rows.slice(0, shown).map(d => `<li class="card"><button class="ib" data-s="${d.id}" aria-label="${esc(T.statsFor(d.name))}">${icon(d)}</button><button class="rb" data-i="${d.id}"><span><span class="nm q${d.q}">${esc(d.name)}</span><small>${lvl(d)} · ${T.available(d.qty)}</small></span><span class="pr">${d.price ? coin(d.price) : T.bidOnly}<small>${d.qty > d.count ? T.each : ''}</small></span></button></li>`).join('') || `<li class="none">${T.none}</li>`;
+  $('list').innerHTML = rows.slice(0, shown).map(d => `<li><button class="card" data-i="${d.id}">${icon(d)}<span><span class="nm q${d.q}">${esc(d.name)}</span><small>${lvl(d)} · ${T.available(d.qty)}</small></span><span class="pr">${d.price ? coin(d.price) : T.bidOnly}<small>${d.qty > d.count ? T.each : ''}</small></span></button></li>`).join('') || `<li class="none">${T.none}</li>`;
   $('more').hidden = rows.length <= shown;
 }
 function head() {
@@ -70,12 +70,17 @@ $('sort').onclick = e => { const s = e.target.closest('button')?.dataset.s; if (
 let wait;
 for (const k of ['q', 'lo', 'hi', 'rar']) $(k).addEventListener('input', e => { if (k === 'lo' || k === 'hi') e.target.value = e.target.value.replace(/\D/g, ''); st[k] = e.target.value; clearTimeout(wait); wait = setTimeout(draw, 150); });
 $('clear').onclick = () => { Object.assign(st, { q: '', lo: '', hi: '', rar: '0' }); fields(); draw(); };
+// Back to top, shown after about one screen of scrolling.
+const topButton = () => $('top').classList.toggle('on', scrollY > innerHeight * .8);
+addEventListener('scroll', topButton, { passive: true });
+$('top').onclick = () => scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 $('more').onclick = () => { shown += PAGE; list(); };
 $('list').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'retry') return refresh();
-  b.dataset.s ? showStats(DATA[+b.dataset.s]) : showSales(DATA[+b.dataset.i]); };
+  showStats(DATA[+b.dataset.i]); };
 function showSales(d) {
+  viewing = null;
   const L = [...d.rows].sort((a, z) => !a.price - !z.price || a.price - z.price || a.t - z.t), bids = L.some(l => l.bid);
-  $('det').innerHTML = `<h2 class="q${d.q}">${esc(d.name)}</h2><p>${T.rarities[d.q]} · ${esc(d.cat.split('/').join(' › '))} · ${lvl(d)}</p><p>${T.listings(d.count)} · ${T.available(d.qty)}${L.length > 50 ? '. ' + T.cheapest(50) : ''}</p><table><tr><th>${T.qty}</th><th>${T.timeLeft}</th>${bids ? `<th>${T.bid}</th>` : ''}<th>${T.buyout}</th></tr>${L.slice(0, 50).map(l => `<tr><td>${l.qty.toLocaleString('en')}</td><td>${T.time[l.t]}</td>${bids ? `<td>${l.bid ? coin(l.bid) : '–'}</td>` : ''}<td>${l.price ? coin(l.price) : '–'}</td></tr>`).join('')}</table>`;
+  $('det').innerHTML = `<h2 class="q${d.q}">${esc(d.name)}</h2><p>${T.rarities[d.q]} · ${esc(d.cat.split('/').join(' › '))} · ${lvl(d)}</p><p>${T.listings(d.count)} · ${T.available(d.qty)}${L.length > 50 ? '. ' + T.cheapest(50) : ''}</p><table><tr><th>${T.qty}</th><th>${T.timeLeft}</th>${bids ? `<th>${T.bid}</th>` : ''}<th>${T.buyout}</th></tr>${L.slice(0, 50).map(l => `<tr><td>${l.qty.toLocaleString('en')}</td><td>${T.time[l.t]}</td>${bids ? `<td>${l.bid ? coin(l.bid) : '–'}</td>` : ''}<td>${l.price ? coin(l.price) : '–'}</td></tr>`).join('')}</table><button id="swap" data-stats="${d.id}">${T.showStats}</button>`;
   openDialog();
 }
 function openDialog() { if (!$('dlg').open) $('dlg').showModal(); $('dlg').scrollTop = 0; }
@@ -97,7 +102,7 @@ async function showStats(d) {
   frame(part('h', '') + part('w', '', v?.w ? v : s) + part('a', '') + part('a', 'up', v) + part('r', 'req') + part('g', 'up')
     + (d.suffix && !v ? line('note')(T.suffixNote(d.suffix)) : '') + (s.n ? line('note')(T.classicNote) : ''));
 }
-$('det').onclick = e => { const b = e.target.closest('#swap'); if (b) showSales(DATA[+b.dataset.i]); };
+$('det').onclick = e => { const b = e.target.closest('#swap'); if (b) b.dataset.stats ? showStats(DATA[+b.dataset.stats]) : showSales(DATA[+b.dataset.i]); };
 $('dlg').addEventListener('close', () => { viewing = null; });
 $('x').onclick = () => $('dlg').close(); $('dlg').onclick = e => e.target === $('dlg') && $('dlg').close();
 
