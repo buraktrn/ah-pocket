@@ -2,6 +2,7 @@
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { category } from './categories.mjs';
 import { suffix } from './suffixes.mjs';
+import { preview, base as baseStats, suffixed } from './tooltip.mjs';
 import { REGIONS, RULESET_ID, HOUSES } from './markets.mjs';
 
 const env = process.env;
@@ -56,15 +57,16 @@ async function lookup(id) {
     return {
       n: it.name, c: category(it), q: Math.max(0, QUALITY.indexOf(it.quality?.type)),
       l: s === 2 ? null : it.required_level || 0, // retail levels differ, so show them as unknown
-      i: media?.assets?.find(a => a.key === 'icon')?.value || '', f: Date.now(),
+      i: media?.assets?.find(a => a.key === 'icon')?.value || '', s, t: s < 2 ? preview(it) : 0, f: Date.now(),
     };
   }
   return { miss: 1, f: Date.now() };
 }
 
 // Refresh known items within 30 days (API terms) and retry missing ones every 3 days.
-const stale = id => { const c = cache[id]; return !c || Date.now() - c.f > (c.miss ? 3 : 20 + id % 7) * DAY; };
+const stale = id => { const c = cache[id]; return !c || (!c.miss && c.t === undefined) || Date.now() - c.f > (c.miss ? 3 : 20 + id % 7) * DAY; };
 const tried = new Set(), other = new Map();
+const onSale = new Map(); // item ID -> Map of suffix name -> bonus ID
 let budget = LOOKUP_BUDGET, failed = 0;
 async function lookupAll(ids) {
   const queue = ids.filter(id => !tried.has(id) && stale(id)), started = Date.now();
@@ -89,12 +91,14 @@ async function collect(region, house) {
   // One entry per item and suffix, so "of the Monkey" and "of the Bear" are priced separately.
   const index = new Map(), items = [];
   const entry = ({ id, bonus_lists }) => {
-    const end = suffix({ bonus_lists }), key = `${id}|${end}`;
+    const [end, bonus] = suffix({ bonus_lists }), key = `${id}|${end}`;
     if (!end) for (const b of bonus_lists || []) other.set(b, (other.get(b) || 0) + 1);
     if (!index.has(key)) {
-      const c = cache[id], tail = end && ' ' + end;
+      const c = cache[id], tail = end && ' ' + end, last = end ? [end] : [];
+      if (!onSale.has(id)) onSale.set(id, new Map());
+      if (end) onSale.get(id).set(end, bonus);
       index.set(key, items.length);
-      items.push(c && !c.miss ? [id, c.n + tail, c.c, c.q, c.l, c.i] : [id, `Item #${id}${tail}`, 'Unidentified', 1, null, '']);
+      items.push(c && !c.miss ? [id, c.n + tail, c.c, c.q, c.l, c.i, ...last] : [id, `Item #${id}${tail}`, 'Unidentified', 1, null, '', ...last]);
     }
     return index.get(key);
   };
@@ -136,6 +140,19 @@ await mkdir(CACHE.replace(/[^/]*$/, '') || '.', { recursive: true });
 await writeFile(CACHE, JSON.stringify(cache));
 if (!fresh) throw new Error('No auction house could be fetched. Keeping the previous version online.');
 await writeFile(`${OUT}/markets.json`, JSON.stringify(markets));
+
+// Item stats, shared by all houses and split into small files so the app loads only what it opens.
+const SHARDS = 64, shards = Array.from({ length: SHARDS }, () => ({}));
+let withStats = 0;
+for (const [id, ends] of onSale) {
+  const c = cache[id], b = baseStats(id, c);
+  if (!b || !Object.keys(b).length) continue;
+  const v = Object.fromEntries([...ends].map(([name, bonus]) => [name, suffixed(id, bonus)]).filter(x => x[1]));
+  shards[id % SHARDS][id] = Object.keys(v).length ? { ...b, v } : b; withStats++;
+}
+await mkdir(`${OUT}/stats`, { recursive: true });
+await Promise.all(shards.map((s, k) => writeFile(`${OUT}/stats/${k}.json`, JSON.stringify(s))));
+console.log(`Item stats: ${withStats} of ${onSale.size} items.`);
 
 // Give the scripts a new address after each code change, so browsers do not keep an old copy.
 if (env.GITHUB_SHA) {

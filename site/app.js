@@ -20,7 +20,7 @@ const icon = d => `<span class="ic q${d.q}">${/^https:/.test(d.icon) ? `<img src
 const ORDER = ['Weapon', 'Armor', 'Container', 'Consumable', 'Trade Goods', 'Tradeskill', 'Projectile', 'Quiver', 'Recipe', 'One-Handed', 'Two-Handed', 'Ranged', 'Cloth', 'Leather', 'Mail', 'Plate', 'Unidentified'];
 const rank = c => { const k = ORDER.indexOf(c.split('/').pop()); return k < 0 ? 12.5 : k; };
 function load(json) {
-  const items = json.items.map(([, name, cat, q, lv, icon], id) => ({ id, name, key: norm(name), cat, q, lv, icon }));
+  const items = json.items.map(([item, name, cat, q, lv, icon, suffix = ''], id) => ({ id, item, suffix, name, key: norm(name), cat, q, lv, icon }));
   for (const it of items) Object.assign(it, { rows: [], qty: 0, count: 0, price: 0 });
   for (const [i, price, qty, bid, t, n] of json.rows) { const it = items[i]; it.rows.push({ price, qty, bid, t }); it.qty += qty; it.count += n; if (price && (!it.price || price < it.price)) it.price = price; }
   DATA = items; // one entry per item and suffix; its price is the cheapest buyout
@@ -52,7 +52,7 @@ function draw() {
   try { localStorage.setItem('ah', JSON.stringify(st)); } catch {}
 }
 function list() {
-  $('list').innerHTML = rows.slice(0, shown).map(d => `<li><button data-i="${d.id}">${icon(d)}<span><span class="nm q${d.q}">${esc(d.name)}</span><small>${lvl(d)} · ${T.available(d.qty)}</small></span><span class="pr">${d.price ? coin(d.price) : T.bidOnly}<small>${d.qty > d.count ? T.each : ''}</small></span></button></li>`).join('') || `<li class="none">${T.none}</li>`;
+  $('list').innerHTML = rows.slice(0, shown).map(d => `<li class="card"><button class="ib" data-s="${d.id}" aria-label="${esc(T.statsFor(d.name))}">${icon(d)}</button><button class="rb" data-i="${d.id}"><span><span class="nm q${d.q}">${esc(d.name)}</span><small>${lvl(d)} · ${T.available(d.qty)}</small></span><span class="pr">${d.price ? coin(d.price) : T.bidOnly}<small>${d.qty > d.count ? T.each : ''}</small></span></button></li>`).join('') || `<li class="none">${T.none}</li>`;
   $('more').hidden = rows.length <= shown;
 }
 function head() {
@@ -72,9 +72,33 @@ for (const k of ['q', 'lo', 'hi', 'rar']) $(k).addEventListener('input', e => { 
 $('clear').onclick = () => { Object.assign(st, { q: '', lo: '', hi: '', rar: '0' }); fields(); draw(); };
 $('more').onclick = () => { shown += PAGE; list(); };
 $('list').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'retry') return refresh();
-  const d = DATA.find(x => x.id === +b.dataset.i), L = [...d.rows].sort((a, z) => !a.price - !z.price || a.price - z.price || a.t - z.t), bids = L.some(l => l.bid);
+  b.dataset.s ? showStats(DATA[+b.dataset.s]) : showSales(DATA[+b.dataset.i]); };
+function showSales(d) {
+  const L = [...d.rows].sort((a, z) => !a.price - !z.price || a.price - z.price || a.t - z.t), bids = L.some(l => l.bid);
   $('det').innerHTML = `<h2 class="q${d.q}">${esc(d.name)}</h2><p>${T.rarities[d.q]} · ${esc(d.cat.split('/').join(' › '))} · ${lvl(d)}</p><p>${T.listings(d.count)} · ${T.available(d.qty)}${L.length > 50 ? '. ' + T.cheapest(50) : ''}</p><table><tr><th>${T.qty}</th><th>${T.timeLeft}</th>${bids ? `<th>${T.bid}</th>` : ''}<th>${T.buyout}</th></tr>${L.slice(0, 50).map(l => `<tr><td>${l.qty.toLocaleString('en')}</td><td>${T.time[l.t]}</td>${bids ? `<td>${l.bid ? coin(l.bid) : '–'}</td>` : ''}<td>${l.price ? coin(l.price) : '–'}</td></tr>`).join('')}</table>`;
-  $('dlg').showModal(); $('dlg').scrollTop = 0; };
+  openDialog();
+}
+function openDialog() { if (!$('dlg').open) $('dlg').showModal(); $('dlg').scrollTop = 0; }
+
+// ---- Item stats ----
+const SHARDS = 64, shards = {}; // same number as in collector/collect.mjs
+const getStats = item => { const k = item % SHARDS;
+  return shards[k] ||= fetch(`data/stats/${k}.json`).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).catch(e => { delete shards[k]; throw e; }); };
+let viewing = null; // ignore an answer that arrives after another item was opened
+async function showStats(d) {
+  viewing = d;
+  const frame = body => { $('det').innerHTML = `<h2 class="q${d.q}">${esc(d.name)}</h2><div class="tip">${body}</div><button id="swap" data-i="${d.id}">${T.showSales}${d.price ? ' · ' + coin(d.price) : ''}</button>`; openDialog(); };
+  frame(esc(T.loading));
+  let s; try { s = (await getStats(d.item))[d.item]; } catch { if (viewing === d && $('dlg').open) frame(esc(T.failed)); return; }
+  if (viewing !== d || !$('dlg').open) return;
+  if (!s) return frame(esc(T.noStats));
+  const line = c => x => { const [l, r] = [x].flat(); return `<div class="${c}"><span>${esc(l)}</span>${r ? `<span>${esc(r)}</span>` : ''}</div>`; };
+  const v = s.v?.[d.suffix] || null, part = (k, c, from = s) => (from?.[k] || []).map(line(c)).join('');
+  frame(part('h', '') + part('w', '', v?.w ? v : s) + part('a', '') + part('a', 'up', v) + part('r', 'req') + part('g', 'up')
+    + (d.suffix && !v ? line('note')(T.suffixNote(d.suffix)) : '') + (s.n ? line('note')(T.classicNote) : ''));
+}
+$('det').onclick = e => { const b = e.target.closest('#swap'); if (b) showSales(DATA[+b.dataset.i]); };
+$('dlg').addEventListener('close', () => { viewing = null; });
 $('x').onclick = () => $('dlg').close(); $('dlg').onclick = e => e.target === $('dlg') && $('dlg').close();
 
 for (const e of document.querySelectorAll('[data-t]')) e.textContent = T[e.dataset.t];

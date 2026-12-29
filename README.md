@@ -12,6 +12,7 @@ Every hour a GitHub Action reads the auction houses from Blizzard's API, adds it
 
 ## Files
 
+- `collector/item-stats.json` holds suffix bonuses and base stats for items that Blizzard's item data lacks, taken from [wowsims/forever](https://github.com/wowsims/forever) (MIT License)
 - `collector/` fetches and prepares the data; regions and houses are listed in `collector/markets.mjs`
 - `site/` is the web app; its text is in `site/strings/en.js`
 - `.github/workflows/update.yml` is the hourly job

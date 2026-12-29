@@ -11,5 +11,6 @@ export default {
   listings: n => `${n.toLocaleString('en')} ${n === 1 ? 'listing' : 'listings'}`, show: s => `Show ${s}`,
   lvl: n => `Lvl ${n}`, noLvl: 'No level req.', lvlUnknown: 'Level unknown', each: 'each', bid: 'Bid', bidOnly: 'Bid only', none: 'No items match these filters. Widen the level range or tap Reset.',
   qty: 'Qty', timeLeft: 'Time left', buyout: 'Buyout', cheapest: n => `Showing the ${n} lowest prices`,
+  statsFor: n => `Stats of ${n}`, showSales: 'Show listings', noStats: 'No stats are available for this item yet.', classicNote: 'Some lines come from Classic Era data and may differ in Forever.', suffixNote: s => `The bonuses ${s} are not known for this item.`,
   legal: 'Auction data from Blizzard Entertainment. Unofficial fan project, not affiliated with or endorsed by Blizzard Entertainment.',
 };

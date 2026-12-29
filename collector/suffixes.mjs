@@ -53,7 +53,8 @@ const IDS = {
 };
 const BY_ID = new Map(Object.entries(IDS).flatMap(([name, ids]) => ids.map(id => [id, name])));
 
+// Returns [name, bonus ID], or ['', 0] for an item without a suffix.
 export function suffix(item) {
-  for (const id of item.bonus_lists || []) if (BY_ID.has(id)) return BY_ID.get(id);
-  return '';
+  for (const id of item.bonus_lists || []) if (BY_ID.has(id)) return [BY_ID.get(id), id];
+  return ['', 0];
 }
